@@ -1,59 +1,37 @@
 # Spatial statistics for lung cancer subtype prediction
 
-Python workflows for extracting spatial features from cancer/stroma cell point
-clouds and predicting lung adenocarcinoma versus squamous cell carcinoma.
-Analyses compare BOMI2 (Cellpose, CellProfiler, or inForm) with BOMI1, including
-cross-cohort transfer, cohort shift, cell thinning, and learning curves.
+This repository contains the code for predicting lung adenocarcinoma versus
+squamous cell carcinoma from the spatial distribution of cancer and stromal
+cells. We compare subtype prediction across the BOMI1 and BOMI2 cohorts and
+across three sources of BOMI2 cell coordinates (Cellpose, CellProfiler and inForm).
 
-Spatial metrics are computed per core and aggregated to patient level for
-subtype modeling. Cell classes are `0 = stroma` and `1 = cancer`. Raw cell counts
-are used for QC and excluded from the model feature set.
+The analysis computes spatial features for each tissue core and aggregates them
+by patient for subtype prediction. Cell tables encode stroma as `0` and cancer
+as `1`. Raw cell counts are used only for quality control.
 
-## Environment and inputs
+## Data
 
-Run commands from this repository's root. The existing local environment is:
-
-```bash
-source ../rudbeck_intro/venv/bin/activate
-```
-
-The examples below invoke that environment directly. This repository does not
-yet provide a pinned dependency file; a fresh checkout alone is insufficient to
-recreate the environment. Record Python and package versions with each
-reproducibility checkpoint.
-
-Data must be supplied separately. Review `InternalPaths` and `ExternalPaths`
-in `spatial_data_pipeline.py` before running: some sample metadata and fixed
-train/test split files live outside this repository under `../multiplex_dataset/`.
-Data-preparation scripts also have their own input path configuration.
-
-Preserve these original cell tables:
+The cell tables and patient metadata are supplied separately. The raw cell
+tables used in the analysis are
 
 - `data/raw/BOMI1_cells_all.csv`
 - `data/raw/BOMI2_all_cells_TIL.csv`
 - `data/raw/cellprofiler_extracted_cells.csv`
 - `data/raw/cellpose_extracted_cells.csv`
 
-Prepared cell tables belong in `data/interim/`; labels and reference metadata
-belong in `data/reference/`. Large datasets should be stored separately from Git,
-with checksums and documented storage locations. Labels, clinical metadata, and
-patient split IDs require storage appropriate to their access restrictions.
+Prepared tables go in `data/interim/` and reference labels in `data/reference/`.
+Set the cohort paths in `InternalPaths` and `ExternalPaths` in
+`spatial_data_pipeline.py`. Some sample metadata and fixed train/test splits
+default to locations under `../multiplex_dataset/`.
 
-## Run the workflow
+## Running the analysis
 
-Inspect available options:
-
-```bash
-../rudbeck_intro/venv/bin/python spatial_statistics5.py --help
-```
-
-Run the default subtype and cohort-mixing experiments:
+From the repository root, activate your Python environment and run the subtype
+prediction and cohort-mixing experiments with
 
 ```bash
-../rudbeck_intro/venv/bin/python spatial_statistics5.py
+python spatial_statistics5.py
 ```
-
-Default settings include:
 
 | Setting | Default |
 | --- | --- |
@@ -66,42 +44,30 @@ Default settings include:
 | Feature direction policy | `none` |
 | Learning curves | Off |
 
-Compatible metric caches are reused. Missing caches or caches missing required
-feature columns are recomputed. To explicitly recompute both cohorts:
+The runner reuses cached core metrics when they contain the required features.
+Common options include
 
 ```bash
-../rudbeck_intro/venv/bin/python spatial_statistics5.py \
-  --recompute-internal-metrics --recompute-external-metrics
+# Recompute spatial features for both cohorts
+python spatial_statistics5.py --recompute-internal-metrics --recompute-external-metrics
+
+# Fit models with all features
+python spatial_statistics5.py --no-feature-selection
+
+# Run nested cross-validation on the internal training cohort
+python spatial_statistics5.py --nested-cv-only
+
+# Include learning curves
+python spatial_statistics5.py --run-learning-curve
 ```
 
-Disable feature selection:
+For the full set of options, run `python spatial_statistics5.py --help`.
+To regenerate masked and filtered cell tables, configure the source paths in
+`prepare_spatial_inputs.py` and run `python prepare_spatial_inputs.py`.
 
-```bash
-../rudbeck_intro/venv/bin/python spatial_statistics5.py --no-feature-selection
-```
-
-Run only nested cross-validation on the internal training cohort:
-
-```bash
-../rudbeck_intro/venv/bin/python spatial_statistics5.py --nested-cv-only
-```
-
-Add learning-curve evaluation to the main experiments:
-
-```bash
-../rudbeck_intro/venv/bin/python spatial_statistics5.py --run-learning-curve
-```
-
-To regenerate masked/filtered inputs after configuring source paths:
-
-```bash
-../rudbeck_intro/venv/bin/python prepare_spatial_inputs.py
-```
-
-For cell thinning and feature-panel matching, see
-[the domain-shift workflow](docs/domain_shift_feature_panel.md).
-Subtype-conditioned correction design must use training labels only; retain
-held-out patients for evaluation.
+The [domain-shift analysis](docs/domain_shift_feature_panel.md) describes cell
+thinning and feature-panel matching. When designing subtype-specific corrections,
+use only the training patients’ labels.
 
 ## Code organization
 
@@ -119,42 +85,21 @@ held-out patients for evaluation.
 | `compare_cohort_metric_distributions.py` | Cohort feature-distribution comparisons |
 | `tests/` | Automated helper and regression tests |
 
-Additional `plot_*.py` and `make_*.py` scripts produce analysis and paper figures.
-See [metric implementation notes](docs/spatial_metric_implementation_notes.md)
-for estimator definitions and caveats. Older artifacts can use a different
-feature schema; record the schema used for each experiment.
+The `plot_*.py` and `make_*.py` scripts produce the analysis and paper figures.
+Definitions of the spatial estimators are in the
+[metric implementation notes](docs/spatial_metric_implementation_notes.md).
 
-## Outputs and reproducibility
+## Results
 
-Generated artifacts are organized under `outputs/`:
+The runner writes core-level feature tables and evaluation summaries to
+`outputs/metrics/`, including `cohort_mixing_summary.csv` and the nested
+cross-validation results. Patient predictions go in `outputs/predictions/` and
+feature importances in `outputs/feature_importance/`. Learning-curve tables and
+plots are in `outputs/learning_curves/`. The comparison and plotting scripts
+write to `outputs/comparisons/`, `outputs/figures/` and `outputs/qc/`.
 
-- `metrics/`: cached core metrics and evaluation summaries, including
-  `cohort_mixing_summary.csv` and nested-CV outputs.
-- `predictions/`: prediction tables.
-- `feature_importance/`: feature-importance bundles.
-- `learning_curves/`: learning-curve tables and plots.
-- `comparisons/`, `figures/`, and `qc/`: comparison results and visualizations.
-
-Routine generated outputs are ignored by Git. For a reproducibility checkpoint,
-preserve the source revision, exact commands, environment versions, random seeds,
-model/QC settings, feature schema, input checksums, and patient split assignments.
-Archive the exact metric tables, predictions, and summaries used for reported
-results. Store large artifacts externally and record their versions and locations;
-small selected checkpoints can be explicitly tracked in Git.
-
-## Validation
-
-Run the automated tests:
+## Tests
 
 ```bash
-../rudbeck_intro/venv/bin/python -m pytest tests
+python -m pytest tests
 ```
-
-Check that the runner imports:
-
-```bash
-../rudbeck_intro/venv/bin/python -c "import spatial_statistics5; print('import ok')"
-```
-
-Tests validate helper behavior; reproducing full experiments also requires the
-matching data, environment, configuration, and splits.
